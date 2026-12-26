@@ -34,9 +34,12 @@ function readConfig(project) {
 }
 
 function tabIcon(project) {
-  const { icon } = readConfig(project)
-  const path = typeof icon === 'string' ? join(project.root, icon) : null
-  return path && statSync(path, { throwIfNoEntry: false })?.isFile() ? { path, file: `icon${extname(path)}` } : null
+  try {
+    const { icon } = readConfig(project)
+    return /\.(png|jpe?g)$/i.test(icon) ? { file: `icon${extname(icon)}`, bytes: readFileSync(join(project.root, icon)) } : null
+  } catch {
+    return null
+  }
 }
 
 const pictureType = (name) => `image/${extname(name).slice(1).toLowerCase().replace('jpg', 'jpeg')}`
@@ -44,14 +47,15 @@ const pictureType = (name) => `image/${extname(name).slice(1).toLowerCase().repl
 const asHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 function page(project, mode, pictures = webAssetFiles(project)) {
-  const title = readConfig(project).name ?? describe(project).name ?? 'app'
+  const { name } = readConfig(project)
+  const title = typeof name === 'string' ? name : (describe(project).name ?? 'app')
   const icon = tabIcon(project)
   return readFileSync(join(own, 'web/page.html'), 'utf8')
     .replace('%MODE%', ` ${mode}`)
-    .replace('%TITLE%', () => asHtml(title))
     .replace('%ICON%', icon ? `\n<link rel="icon" href="${icon.file}">` : '')
     .replace('%MODULES%', ownModules(project) ? '<script type="module" src="index.js"></script>\n' : '')
     .replace('%PICTURES%', () => JSON.stringify(pictures).replace(/</g, '\\u003c'))
+    .replace('%TITLE%', () => asHtml(title))
 }
 
 export async function exportWeb(project, out) {
@@ -63,7 +67,7 @@ export async function exportWeb(project, out) {
   const modules = ownModules(project)
   if (modules) writeFileSync(join(out, 'index.js'), modules)
   const icon = tabIcon(project)
-  if (icon) copyFileSync(icon.path, join(out, icon.file))
+  if (icon) writeFileSync(join(out, icon.file), icon.bytes)
   for (const name of webAssetFiles(project)) cpSync(join(project.root, 'assets', name), join(out, 'assets', name))
 }
 
@@ -116,8 +120,8 @@ export async function serveWeb(project, port, say) {
       await building
       return problem ? send('text/plain; charset=utf-8', problem, 500) : send('application/wasm', readFileSync(join(project.work, 'app.wasm')))
     }
-    const icon = tabIcon(project)
-    if (icon && path === `/${icon.file}`) return send(pictureType(icon.file), readFileSync(icon.path))
+    const icon = path.startsWith('/icon.') ? tabIcon(project) : null
+    if (icon && path === `/${icon.file}`) return send(pictureType(path), icon.bytes)
     if (path.startsWith('/assets/')) {
       const name = decodeURIComponent(path.slice(8))
       try {

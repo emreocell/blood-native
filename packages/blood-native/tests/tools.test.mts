@@ -248,7 +248,7 @@ test('an exported page names the sources it was made from', async () => {
 const appWithoutConfig = () => {
   const root = folder()
   cpSync(join(repository, 'template'), root, { recursive: true, filter: (path) => !/\.blood(-native)?$|app\.json$/.test(path) || /src[/\\].*\.blood$/.test(path) })
-  const edit = (name: string, icon?: string) => {
+  const edit = (name: unknown, icon?: string) => {
     const { expo } = JSON.parse(readFileSync(join(repository, 'template/app.json'), 'utf8'))
     writeFileSync(join(root, 'app.json'), JSON.stringify({ expo: { ...expo, name, icon } }))
   }
@@ -268,7 +268,13 @@ test('the tab of an exported app has the name and the icon from app.json', async
   const full = await exported()
   assert.ok(full.head.includes('<title>Cats &amp; $&amp; &lt;3</title>\n<link rel="icon" href="icon.png">\n'))
   assert.deepEqual(readFileSync(join(full.out, 'icon.png')), readFileSync(join(repository, 'template/assets/icon.png')))
-  for (const icon of [undefined, './assets/gone.png', './assets']) {
+  edit(7)
+  assert.ok((await exported()).head.includes('<title>@blood-native/template</title>\n'))
+  edit('%ICON% %PICTURES%', './assets/icon.png')
+  const marked = await exported()
+  assert.ok(marked.head.includes('<title>%ICON% %PICTURES%</title>\n<link rel="icon" href="icon.png">\n'))
+  assert.ok(!readFileSync(join(marked.out, 'index.html'), 'utf8').split('<style>')[1].includes('%PICTURES%'))
+  for (const icon of [undefined, './assets/gone.png', './assets', './assets/\0.png', './app.json']) {
     edit('My App', icon)
     const { head, icons } = await exported()
     assert.ok(head.includes('<title>My App</title>\n'))
