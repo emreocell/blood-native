@@ -1,7 +1,7 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BloodError, buildWasm } from './compile.mjs'
 import { inRepository, syncProject, webAssetFiles } from './project.mjs'
@@ -24,11 +24,32 @@ function ownModules(project) {
   return existsSync(path) ? readFileSync(path, 'utf8').replace(/(['"])blood-native(\/entry)?\1/g, "'./runtime.js'") : null
 }
 
+function readConfig(project) {
+  try {
+    const config = JSON.parse(readFileSync(join(project.root, 'app.json'), 'utf8'))
+    return config.expo ?? config
+  } catch {
+    return {}
+  }
+}
+
+function tabIcon(project) {
+  const { icon } = readConfig(project)
+  const path = typeof icon === 'string' ? join(project.root, icon) : null
+  return path && statSync(path, { throwIfNoEntry: false })?.isFile() ? { path, file: `icon${extname(path)}` } : null
+}
+
+const pictureType = (name) => `image/${extname(name).slice(1).toLowerCase().replace('jpg', 'jpeg')}`
+
+const asHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+
 function page(project, mode, pictures = webAssetFiles(project)) {
-  const title = describe(project).name ?? 'app'
+  const title = readConfig(project).name ?? describe(project).name ?? 'app'
+  const icon = tabIcon(project)
   return readFileSync(join(own, 'web/page.html'), 'utf8')
     .replace('%MODE%', ` ${mode}`)
-    .replace('%TITLE%', title.replace(/[<>&]/g, ''))
+    .replace('%TITLE%', () => asHtml(title))
+    .replace('%ICON%', icon ? `\n<link rel="icon" href="${icon.file}">` : '')
     .replace('%MODULES%', ownModules(project) ? '<script type="module" src="index.js"></script>\n' : '')
     .replace('%PICTURES%', () => JSON.stringify(pictures).replace(/</g, '\\u003c'))
 }
@@ -41,6 +62,8 @@ export async function exportWeb(project, out) {
   writeFileSync(join(out, 'index.html'), page(project, `data-version="${hash}"`))
   const modules = ownModules(project)
   if (modules) writeFileSync(join(out, 'index.js'), modules)
+  const icon = tabIcon(project)
+  if (icon) copyFileSync(icon.path, join(out, icon.file))
   for (const name of webAssetFiles(project)) cpSync(join(project.root, 'assets', name), join(out, 'assets', name))
 }
 
@@ -93,12 +116,13 @@ export async function serveWeb(project, port, say) {
       await building
       return problem ? send('text/plain; charset=utf-8', problem, 500) : send('application/wasm', readFileSync(join(project.work, 'app.wasm')))
     }
+    const icon = tabIcon(project)
+    if (icon && path === `/${icon.file}`) return send(pictureType(icon.file), readFileSync(icon.path))
     if (path.startsWith('/assets/')) {
       const name = decodeURIComponent(path.slice(8))
       try {
         if (webAssetFiles(project).includes(name)) {
-          const kind = name.split('.').pop().toLowerCase().replace('jpg', 'jpeg')
-          return send(`image/${kind}`, readFileSync(join(project.root, 'assets', name)))
+          return send(pictureType(name), readFileSync(join(project.root, 'assets', name)))
         }
       } catch (error) {
         report(error)

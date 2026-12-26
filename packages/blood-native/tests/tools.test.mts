@@ -245,6 +245,55 @@ test('an exported page names the sources it was made from', async () => {
   assert.ok(!readFileSync(join(out, 'index.html'), 'utf8').includes('index.js'))
 })
 
+const appWithoutConfig = () => {
+  const root = folder()
+  cpSync(join(repository, 'template'), root, { recursive: true, filter: (path) => !/\.blood(-native)?$|app\.json$/.test(path) || /src[/\\].*\.blood$/.test(path) })
+  const edit = (name: string, icon?: string) => {
+    const { expo } = JSON.parse(readFileSync(join(repository, 'template/app.json'), 'utf8'))
+    writeFileSync(join(root, 'app.json'), JSON.stringify({ expo: { ...expo, name, icon } }))
+  }
+  return { root, edit }
+}
+
+test('the tab of an exported app has the name and the icon from app.json', async () => {
+  const { root, edit } = appWithoutConfig()
+  const exported = async () => {
+    const out = folder()
+    await exportWeb(openProject(root), out)
+    const [head] = readFileSync(join(out, 'index.html'), 'utf8').split('<style>')
+    return { out, head, icons: readdirSync(out).filter((name) => name.startsWith('icon')) }
+  }
+  assert.ok((await exported()).head.includes('<title>@blood-native/template</title>\n'))
+  edit('Cats & $& <3', './assets/icon.png')
+  const full = await exported()
+  assert.ok(full.head.includes('<title>Cats &amp; $&amp; &lt;3</title>\n<link rel="icon" href="icon.png">\n'))
+  assert.deepEqual(readFileSync(join(full.out, 'icon.png')), readFileSync(join(repository, 'template/assets/icon.png')))
+  for (const icon of [undefined, './assets/gone.png', './assets']) {
+    edit('My App', icon)
+    const { head, icons } = await exported()
+    assert.ok(head.includes('<title>My App</title>\n'))
+    assert.ok(!head.includes('rel="icon"'))
+    assert.deepEqual(icons, [])
+  }
+})
+
+test('web gives the tab its name and icon too', async (t) => {
+  const { root, edit } = appWithoutConfig()
+  edit('My App', './assets/icon.png')
+  const free = createServer().listen(0, '127.0.0.1')
+  await once(free, 'listening')
+  const { port } = free.address() as AddressInfo
+  free.close()
+  const child = execFile(process.execPath, [command, 'web', '--project', root, '--port', String(port)])
+  t.after(() => child.kill())
+  await once(child.stdout!, 'data')
+  const page = await (await fetch(`http://127.0.0.1:${port}/`)).text()
+  assert.ok(page.includes('<title>My App</title>\n<link rel="icon" href="icon.png">\n'))
+  const icon = await fetch(`http://127.0.0.1:${port}/icon.png`)
+  assert.equal(icon.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await icon.arrayBuffer()), readFileSync(join(root, 'assets/icon.png')))
+})
+
 test('test results name the test, the line and what was compared', () => {
   const seen = { stop: 'Complete', detail: '', stdout: '', stderr: '' }
   const detail = 'blood failure: assert failed in app:app.a tap counts#ee26 (src/main_tests.blood:6)\n"1" != "2"\n'
