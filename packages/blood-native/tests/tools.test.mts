@@ -5,7 +5,7 @@ import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -274,7 +274,10 @@ test('the tab of an exported app has the name and the icon from app.json', async
   const marked = await exported()
   assert.ok(marked.head.includes('<title>%ICON% %PICTURES%</title>\n<link rel="icon" href="icon.png">\n'))
   assert.ok(!readFileSync(join(marked.out, 'index.html'), 'utf8').split('<style>')[1].includes('%PICTURES%'))
-  for (const icon of [undefined, './assets/gone.png', './assets', './assets/\0.png', './app.json']) {
+  const external = folder()
+  writeFileSync(join(external, 'outside.png'), 'private')
+  fs.symlinkSync(external, join(root, 'linked'), 'junction')
+  for (const icon of ['../' + basename(external) + '/outside.png', 'linked/outside.png', undefined, './assets/gone.png', './assets', './assets/\0.png', './app.json']) {
     edit('My App', icon)
     const { head, icons } = await exported()
     assert.ok(head.includes('<title>My App</title>\n'))

@@ -1,7 +1,7 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { extname, join } from 'node:path'
+import { extname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BloodError, buildWasm } from './compile.mjs'
 import { inRepository, syncProject, webAssetFiles } from './project.mjs'
@@ -36,7 +36,13 @@ function readConfig(project) {
 function tabIcon(project) {
   try {
     const { icon } = readConfig(project)
-    return /\.(png|jpe?g)$/i.test(icon) ? { file: `icon${extname(icon)}`, bytes: readFileSync(join(project.root, icon)) } : null
+    if (typeof icon !== 'string' || !/\.(png|jpe?g)$/i.test(icon) || isAbsolute(icon)) return null
+    const root = realpathSync(project.root)
+    const file = realpathSync(join(root, icon))
+    const path = relative(root, file)
+    if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path) || !statSync(file).isFile()) return null
+    if (!/\.(png|jpe?g)$/i.test(file)) return null
+    return { file: `icon${extname(icon)}`, bytes: readFileSync(file) }
   } catch {
     return null
   }
